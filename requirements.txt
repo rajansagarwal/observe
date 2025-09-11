@@ -1,0 +1,6 @@
+asyncio
+websockets>=10.4
+aiosqlite>=0.17.0
+pydantic>=2.0.0
+python-dotenv>=1.0.0
+structlog>=23.1.0
