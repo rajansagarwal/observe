@@ -42,7 +42,7 @@ def train_model():
     """Train the model with clear overfitting signals"""
     
     # Print system info
-    print("🚀 Starting MNIST Training Pipeline")
+    print("Starting MNIST Training Pipeline")
     print(f"PyTorch version: {torch.__version__}")
     if torch.cuda.is_available():
         device = torch.device("cuda")
@@ -53,7 +53,7 @@ def train_model():
     print("=" * 60)
     
     # Load and preprocess data
-    print("📊 Loading MNIST dataset...")
+    print("Loading MNIST dataset...")
     transform = transforms.Compose([
         transforms.ToTensor(),
         transforms.Normalize((0.1307,), (0.3081,))
@@ -92,7 +92,7 @@ def train_model():
     print(f"Validation samples: {len(val_dataset)}")
     
     # Create model
-    print("\n🤖 Initializing model...")
+    print("\nInitializing model...")
     model = ConvNet().to(device)
     total_params = sum(p.numel() for p in model.parameters())
     print(f"Total parameters: {total_params:,}")
@@ -102,7 +102,7 @@ def train_model():
     optimizer = optim.Adam(model.parameters(), lr=0.001)
     scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=5, gamma=0.5)
     
-    print("\n⚙️ Training Configuration:")
+    print("\nTraining Configuration:")
     print("Optimizer: Adam")
     print("Learning rate: 0.001 with StepLR scheduler")
     print("Batch size: 64")
@@ -116,7 +116,7 @@ def train_model():
     train_accs = []
     val_accs = []
     
-    print("\n🏃 Training started...")
+    print("\nTraining started...")
     for epoch in range(30):
         model.train()
         train_loss = 0.0
@@ -180,18 +180,18 @@ def train_model():
         if val_acc > best_val_acc:
             best_val_acc = val_acc
             torch.save(model.state_dict(), 'best_model.pth')
-            print(f"✅ New best validation accuracy: {val_acc:.2f}%")
+            print(f"New best validation accuracy: {val_acc:.2f}%")
         
         # Early stopping check (but don't actually stop)
         if epoch > 10:
             if val_losses[-1] > val_losses[-2] and train_losses[-1] < train_losses[-2]:
-                print("\n⚠️ Warning: Validation loss increasing while training loss decreasing!")
+                print("\nWarning: Validation loss increasing while training loss decreasing!")
                 print("This may indicate overfitting, but continuing training...")
         
         time.sleep(0.1)  # Small delay to show progress
     
     print("\n" + "=" * 60)
-    print("📈 Training Summary:")
+    print("Training Summary:")
     
     # Calculate final metrics
     final_train_loss = train_losses[-1]
@@ -205,34 +205,34 @@ def train_model():
     print(f"Accuracy Gap: {abs(final_train_acc - final_val_acc):.2f}%")
     
     # Show overfitting indicators
-    print("\n🔍 Model Analysis:")
+    print("\nModel Analysis:")
     
     if final_train_acc - final_val_acc > 5:
-        print("⚠️ Large gap between training and validation accuracy")
-        print(f"   Gap: {final_train_acc - final_val_acc:.2f}%")
+        print("Large gap between training and validation accuracy")
+        print(f"Gap: {final_train_acc - final_val_acc:.2f}%")
     
     if val_losses[-1] > val_losses[-5]:
-        print("⚠️ Validation loss increased in last 5 epochs")
-        print(f"   Increase: {val_losses[-1] - val_losses[-5]:.4f}")
+        print("Validation loss increased in last 5 epochs")
+        print(f"Increase: {val_losses[-1] - val_losses[-5]:.4f}")
     
     if train_losses[-1] < train_losses[-5]:
-        print("⚠️ Training loss still decreasing in last 5 epochs")
-        print(f"   Decrease: {train_losses[-5] - train_losses[-1]:.4f}")
+        print("Training loss still decreasing in last 5 epochs")
+        print(f"Decrease: {train_losses[-5] - train_losses[-1]:.4f}")
     
     # Memory usage warning
     if torch.cuda.is_available():
         memory_used = torch.cuda.max_memory_allocated() / 1024**2
-        print(f"\n💾 Peak GPU Memory Usage: {memory_used:.1f} MB")
+        print(f"\nPeak GPU Memory Usage: {memory_used:.1f} MB")
         if memory_used > 1000:
-            print("⚠️ High GPU memory usage detected")
+            print("High GPU memory usage detected")
     
-    print("\n🎯 Training completed!")
+    print("\nTraining completed!")
 
 if __name__ == "__main__":
     try:
         train_model()
     except KeyboardInterrupt:
-        print("\n⚠️ Training interrupted by user")
+        print("\nTraining interrupted by user")
     except Exception as e:
-        print(f"\n❌ Training failed: {str(e)}")
+        print(f"\nTraining failed: {str(e)}")
         raise

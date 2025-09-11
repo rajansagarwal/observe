@@ -94,6 +94,9 @@ async def run_with_monitoring(cmd: List[str]) -> int:
     """Run a command and monitor its output"""
     project_path = os.getcwd()
     
+    print("OBSERVE MONITORING")
+    print("=" * 60)
+    
     # Start the process
     process = await asyncio.create_subprocess_exec(
         *cmd,
