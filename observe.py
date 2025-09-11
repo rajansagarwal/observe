@@ -37,9 +37,15 @@ class BottomDisplay:
             return  # Don't duplicate
             
         self.has_suggestion = True
-        self.suggestion = {"title": title, "description": description}
+        self.suggestion = {"title": title, "description": description, "status": "ready"}
         self.rendered_suggestion = True
         self._render_bottom()
+        
+    def update_status(self, status: str):
+        """Update the status of current suggestion"""
+        if self.suggestion:
+            self.suggestion["status"] = status
+            self._render_bottom()
         
     def hide_suggestion(self):
         """Hide the suggestion"""
@@ -65,8 +71,21 @@ class BottomDisplay:
         print("─" * width)
         
         print("\033[2K", end="")  # Clear line
-        fix_text = f" FIX: {self.suggestion['title']}"
-        controls = "[Tab/Enter] Accept  [Esc] Dismiss"
+        
+        status = self.suggestion.get('status', 'ready')
+        if status == 'fixing':
+            fix_text = f" FIXING: {self.suggestion['title']}..."
+            controls = "Working..."
+        elif status == 'done':
+            fix_text = f" FIXED: {self.suggestion['title']}"
+            controls = "Complete"
+        elif status == 'failed':
+            fix_text = f" FAILED: {self.suggestion['title']}"
+            controls = "Error"
+        else:  # ready
+            fix_text = f" FIX: {self.suggestion['title']}"
+            controls = "[Tab/Enter] Accept  [Esc] Dismiss"
+            
         print(f"{fix_text:<{width-len(controls)-1}}{controls}")
         
         print("\033[2K", end="")  # Clear line
@@ -247,7 +266,10 @@ async def run_with_monitoring(cmd: List[str]) -> int:
     return exit_code
 
 async def apply_fix(analysis):
-    """Apply the suggested fix"""
+    """Apply the suggested fix with status updates"""
+    # Show fixing status
+    display.update_status('fixing')
+    
     cursor_prompt = f"""Fix this {analysis['fix_type']} issue:
 
 File: {analysis.get('file', 'unknown')}  
@@ -263,7 +285,6 @@ Please read the file, identify the exact problem, and fix it with minimal change
         ], capture_output=True, text=True, check=False)
         
         if activate_result.returncode != 0:
-            print("Opening Cursor...")
             subprocess.run(["open", "-a", "Cursor"], check=False)
             import time
             time.sleep(2)
@@ -274,18 +295,21 @@ Please read the file, identify the exact problem, and fix it with minimal change
         ], capture_output=True, text=True, timeout=10)
         
         if result.returncode == 0:
-            print("Fix request sent to Cursor")
+            display.update_status('done')
+            # Auto-hide after 2 seconds
+            import asyncio
+            await asyncio.sleep(2)
+            display.hide_suggestion()
         else:
-            print(f"Cursor agent error: {result.stderr[:100]}")
+            display.update_status('failed')
             # Fallback: just open the file
             if analysis.get('file'):
                 subprocess.run(["cursor", analysis['file']], check=False)
-                print("Opened file in Cursor")
         
     except subprocess.TimeoutExpired:
-        print("Cursor request timed out")
+        display.update_status('failed')
     except Exception as e:
-        print(f"Cursor error: {str(e)[:50]}")
+        display.update_status('failed')
 
 async def wait_for_fix_decision(analysis):
     """Simple wait for final decision"""

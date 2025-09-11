@@ -68,7 +68,6 @@ def train_model():
         transform=transform
     )
     
-    # Use only 1000 training samples to demonstrate overfitting
     train_dataset, _ = random_split(full_train, [1000, len(full_train) - 1000])
     
     # Create data loaders
