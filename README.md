@@ -1,6 +1,6 @@
 # Cursor Observe
 
-AI-powered command monitoring and debugging that integrates with the Cursor CLI.
+LLM command monitoring and debugging that integrates with the Cursor CLI, reading your terminal in realtime.
 
 ## Installation
 
