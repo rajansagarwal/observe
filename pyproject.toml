@@ -1,7 +1,9 @@
 [project]
 name = "cursor-observe"
-version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
-requires-python = ">=3.13"
-dependencies = []
+version = "0.2.0"
+description = "LLM command monitor with auto-fixes"
+requires-python = ">=3.8"
+dependencies = [
+    "openai>=1.0.0",
+    "python-dotenv>=1.0.1",
+]

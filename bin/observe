@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""
+Observe executable - wrapper for the observe.py module
+"""
+
+import sys
+import os
+
+# Add the parent directory to the Python path so we can import observe
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# Import and run the main function
+from observe import main
+import asyncio
+
+if __name__ == "__main__":
+    asyncio.run(main())
