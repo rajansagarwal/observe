@@ -16,33 +16,12 @@ pip install -e .
 
 Simply wrap any command with `observe`:
 
-```bash
-# Run a Python script with monitoring
-observe python train_mnist.py
+## Example
 
-# Run a transformer training script
-observe python train_transformer.py
-
-# Works with any command
-observe npm start
-observe make test
-```
-
-## Examples
-
-The repository includes two example ML training scripts that demonstrate overfitting:
-
-1. `train_mnist.py` - CNN training on MNIST with clear overfitting patterns
-2. `train_transformer.py` - BERT-based text classifier that overfits on a small dataset
-
-Run them with observe to get AI-powered monitoring:
+Run them with observe to get AI-powered monitoring. For example:
 
 ```bash
-# Train MNIST CNN with monitoring
-uv run observe python train_mnist.py
-
-# Train transformer with monitoring
-uv run observe python train_transformer.py
+uv run observe python tests/train_mnist.py
 ```
 
 The observe wrapper will:
