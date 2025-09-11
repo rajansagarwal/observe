@@ -241,10 +241,20 @@ Issue: {analysis['issue']}
 Please read the file, identify the exact problem, and fix it with minimal changes."""
                 
                 try:
-                    subprocess.run(["cursor-agent", "-p", cursor_prompt], check=True)
+                    # Use osascript to open Cursor in background
+                    subprocess.Popen([
+                        "osascript", "-e", 
+                        f'tell application "Cursor" to activate'
+                    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    
+                    # Then send the prompt to cursor-agent in background
+                    subprocess.Popen([
+                        "cursor-agent", "-p", cursor_prompt
+                    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    
                     print("\nOpening Cursor to fix the issue...")
                 except (subprocess.CalledProcessError, FileNotFoundError):
-                    print("\nCursor CLI not available. Install with: code --install-extension ms-vscode.vscode-json")
+                    print("\nCursor not available")
                 break
             elif key.lower() == 'q':
                 display.hide_suggestion()
