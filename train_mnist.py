@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""
-MNIST Training Example - Demonstrates overfitting with a CNN
-"""
-
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -13,7 +9,6 @@ import time
 import numpy as np
 
 class ConvNet(nn.Module):
-    """Deliberately oversized CNN that will easily overfit"""
     def __init__(self):
         super(ConvNet, self).__init__()
         # Way too many parameters for MNIST
@@ -22,29 +17,29 @@ class ConvNet(nn.Module):
         self.conv3 = nn.Conv2d(128, 256, 3, padding=1)
         self.conv4 = nn.Conv2d(256, 512, 3, padding=1)
         self.pool = nn.MaxPool2d(2, 2)
-        self.fc1 = nn.Linear(512 * 2 * 2, 2048)
+        self.fc1 = nn.Linear(512 * 1 * 1, 2048)
         self.fc2 = nn.Linear(2048, 1024)
         self.fc3 = nn.Linear(1024, 10)
-        self.dropout = nn.Dropout(0.1)  # Very low dropout - will overfit
+        self.dropout = nn.Dropout(0.1)
         
     def forward(self, x):
         x = self.pool(torch.relu(self.conv1(x)))
         x = self.pool(torch.relu(self.conv2(x)))
         x = self.pool(torch.relu(self.conv3(x)))
         x = self.pool(torch.relu(self.conv4(x)))
-        x = x.view(-1, 512 * 2 * 2)
+        x = x.view(-1, 512 * 1 * 1)
         x = self.dropout(torch.relu(self.fc1(x)))
         x = self.dropout(torch.relu(self.fc2(x)))
         x = self.fc3(x)
         return x
 
 def train_model():
-    """Train the model with clear overfitting signals"""
-    
-    # Print system info
     print("Starting MNIST Training Pipeline")
     print(f"PyTorch version: {torch.__version__}")
-    if torch.cuda.is_available():
+    if torch.backends.mps.is_available():
+        device = torch.device("mps")
+        print("Using MPS (Apple Silicon)")
+    elif torch.cuda.is_available():
         device = torch.device("cuda")
         print(f"Using GPU: {torch.cuda.get_device_name(0)}")
     else:
@@ -79,13 +74,15 @@ def train_model():
         train_dataset,
         batch_size=64,
         shuffle=True,
-        num_workers=2
+        num_workers=2,
+        drop_last=True
     )
     val_loader = DataLoader(
         val_dataset,
         batch_size=64,
         shuffle=False,
-        num_workers=2
+        num_workers=2,
+        drop_last=True
     )
     
     print(f"Training samples: {len(train_dataset)}")
@@ -128,6 +125,11 @@ def train_model():
             
             optimizer.zero_grad()
             outputs = model(images)
+            
+            # Debug: check shapes
+            if i == 0:
+                print(f"Debug - images shape: {images.shape}, labels shape: {labels.shape}, outputs shape: {outputs.shape}")
+            
             loss = criterion(outputs, labels)
             loss.backward()
             optimizer.step()
@@ -209,15 +211,15 @@ def train_model():
     
     if final_train_acc - final_val_acc > 5:
         print("Large gap between training and validation accuracy")
-        print(f"Gap: {final_train_acc - final_val_acc:.2f}%")
+        print(f"   Gap: {final_train_acc - final_val_acc:.2f}%")
     
     if val_losses[-1] > val_losses[-5]:
         print("Validation loss increased in last 5 epochs")
-        print(f"Increase: {val_losses[-1] - val_losses[-5]:.4f}")
+        print(f"   Increase: {val_losses[-1] - val_losses[-5]:.4f}")
     
     if train_losses[-1] < train_losses[-5]:
         print("Training loss still decreasing in last 5 epochs")
-        print(f"Decrease: {train_losses[-5] - train_losses[-1]:.4f}")
+        print(f"   Decrease: {train_losses[-5] - train_losses[-1]:.4f}")
     
     # Memory usage warning
     if torch.cuda.is_available():
