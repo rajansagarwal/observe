@@ -6,7 +6,8 @@ observe - Watch a command run and suggest fixes for issues
 import asyncio
 import os
 import sys
-from typing import List
+import subprocess
+from typing import List, Optional, Dict
 from openai import OpenAI
 from dotenv import load_dotenv
 
@@ -18,9 +19,10 @@ if not os.getenv('OPENAI_API_KEY'):
 
 llm = OpenAI()
 
-async def analyze_output(output: str, cmd: str) -> str:
-    """Ask LLM to analyze output for issues"""
+async def analyze_output(output: str, cmd: str, project_path: str) -> Optional[Dict]:
+    """Ask LLM to analyze output and build context for Cursor"""
     try:
+        # First, get LLM's analysis of the issue
         response = llm.chat.completions.create(
             model="gpt-4-turbo-preview",
             messages=[{
@@ -31,22 +33,66 @@ Command: {cmd}
 Output:
 {output}
 
-If you spot a clear issue (error, performance problem, ML training issue, etc):
-1. Explain the issue briefly
-2. Show ONLY the exact code fix needed
-3. No other commentary
+If you spot a clear issue (error, performance problem, ML training issue, etc), explain:
+1. What's the core problem?
+2. What patterns in the output show this?
+3. What type of fix is needed?
 
 If there's no clear issue, respond with "No issues detected."
 """
             }],
             temperature=0.1
         )
-        return response.choices[0].message.content
+        
+        analysis = response.choices[0].message.content
+        if analysis == "No issues detected.":
+            return None
+            
+        # If we found an issue, get relevant files
+        cmd_parts = cmd.split()
+        target_file = None
+        for part in cmd_parts:
+            if os.path.exists(os.path.join(project_path, part)):
+                target_file = part
+                break
+        
+        if not target_file:
+            return None
+            
+        # Build focused context for Cursor CLI
+        cursor_prompt = f"""I'm monitoring this Python script and found an issue:
+
+FILE: {target_file}
+COMMAND: {cmd}
+
+RECENT OUTPUT (showing the issue):
+{output}
+
+ANALYSIS:
+{analysis}
+
+Please:
+1. Read and understand {target_file}
+2. Verify the issue in the output
+3. Consider the best fix approach
+4. Make minimal but complete changes
+5. Ensure the fix addresses the root cause
+
+Then show me exactly what code changes to make (no explanations needed, just the code fix)."""
+
+        return {
+            "issue": analysis,
+            "file": target_file,
+            "prompt": cursor_prompt
+        }
+        
     except Exception as e:
-        return f"Analysis error: {e}"
+        print(f"Analysis error: {e}")
+        return None
 
 async def run_with_monitoring(cmd: List[str]) -> int:
     """Run a command and monitor its output"""
+    project_path = os.getcwd()
     
     # Start the process
     process = await asyncio.create_subprocess_exec(
@@ -56,7 +102,6 @@ async def run_with_monitoring(cmd: List[str]) -> int:
     )
     
     output_buffer = []
-    last_analysis = 0
     
     # Monitor output
     while True:
@@ -72,25 +117,52 @@ async def run_with_monitoring(cmd: List[str]) -> int:
         output_buffer.append(line)
         if len(output_buffer) >= 10:  # Analyze every ~10 lines
             analysis = await analyze_output(
-                "\n".join(output_buffer[-10:]), 
-                " ".join(cmd)
+                "\n".join(output_buffer[-20:]),  # More context
+                " ".join(cmd),
+                project_path
             )
-            if analysis != "No issues detected.":
-                print("\n🔍 ISSUE DETECTED:")
-                print(analysis)
+            if analysis:
+                print("\nIssue detected:")
+                print(analysis["issue"])
+                print("\nOpening Cursor to fix...")
+                
+                # Call cursor-agent properly
+                try:
+                    subprocess.run(
+                        ["cursor-agent", "-p", analysis["prompt"]],
+                        check=True,
+                        text=True
+                    )
+                except subprocess.CalledProcessError:
+                    print("Error running cursor-agent")
+                except FileNotFoundError:
+                    print("cursor-agent not found - install Cursor CLI first")
                 print()
-            output_buffer = output_buffer[-10:]  # Keep recent context
+                
+            output_buffer = output_buffer[-20:]  # Keep more context
             
     # Final analysis if process failed
     exit_code = await process.wait()
     if exit_code != 0:
         analysis = await analyze_output(
-            "\n".join(output_buffer), 
-            " ".join(cmd)
+            "\n".join(output_buffer),
+            " ".join(cmd),
+            project_path
         )
-        if analysis != "No issues detected.":
-            print("\n🔍 ISSUE DETECTED:")
-            print(analysis)
+        if analysis:
+            print("\nIssue detected:")
+            print(analysis["issue"])
+            print("\nOpening Cursor to fix...")
+            try:
+                subprocess.run(
+                    ["cursor-agent", "-p", analysis["prompt"]],
+                    check=True,
+                    text=True
+                )
+            except subprocess.CalledProcessError:
+                print("Error running cursor-agent")
+            except FileNotFoundError:
+                print("cursor-agent not found - install Cursor CLI first")
             print()
             
     return exit_code
