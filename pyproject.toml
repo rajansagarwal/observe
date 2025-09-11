@@ -1,9 +1,25 @@
 [project]
 name = "cursor-observe"
-version = "0.2.0"
-description = "LLM command monitor with auto-fixes"
+version = "0.1.0"
+description = "AI-powered command monitoring and debugging"
 requires-python = ">=3.8"
 dependencies = [
-    "openai>=1.0.0",
-    "python-dotenv>=1.0.1",
+    "torch>=2.0.0",
+    "torchvision>=0.15.0",
+    "transformers>=4.30.0",
+    "scikit-learn>=1.0.0",
+    "pandas>=2.0.0",
+    "numpy>=1.24.0",
+    "python-dotenv>=1.0.0",
+    "openai>=1.0.0"
 ]
+
+[project.scripts]
+observe = "observe:cli"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["observe", "models"]

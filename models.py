@@ -24,12 +24,18 @@ class LLM:
     """Simple OpenAI client for observe"""
     
     def __init__(self):
-        load_dotenv()  # Load .env file
+        # Try to load .env from current directory and project root
+        load_dotenv()  # Try current directory
+        
+        # Also try the directory where observe.py is located
+        observe_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        env_path = os.path.join(observe_dir, '.env')
+        if os.path.exists(env_path):
+            load_dotenv(env_path)
+            
         api_key = os.getenv('OPENAI_API_KEY')
         if not api_key:
-            print(f"DEBUG: Current working directory: {os.getcwd()}")
-            print(f"DEBUG: .env exists: {os.path.exists('.env')}")
-            raise ValueError("OPENAI_API_KEY environment variable required")
+            raise ValueError("OPENAI_API_KEY not found in environment or .env files")
         
         self.client = OpenAI(api_key=api_key)
     

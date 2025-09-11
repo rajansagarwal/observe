@@ -126,12 +126,15 @@ class Observer:
             
     async def _monitor_process(self, cmd: List[str]) -> int:
         """Monitor process execution"""
-        self.ui.add_output(f"🚀 {' '.join(cmd)}")
+        # Normalize Python execution to use this interpreter (ensures deps match)
+        normalized_cmd = self._normalize_command(cmd)
+
+        self.ui.add_output(f"🚀 {' '.join(normalized_cmd)}")
         self.ui.add_output("─" * 40)
         
         # Start process
         process = await asyncio.create_subprocess_exec(
-            *cmd,
+            *normalized_cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
             cwd=self.project_path
@@ -173,6 +176,24 @@ class Observer:
                 await asyncio.sleep(0.1)
                 
         return exit_code
+
+    def _normalize_command(self, cmd: List[str]) -> List[str]:
+        """Ensure Python commands use the current interpreter; handle bare .py files."""
+        if not cmd:
+            return cmd
+
+        first = cmd[0]
+        first_basename = os.path.basename(first)
+
+        # If user ran a Python entry (python/python3/py), use our interpreter
+        if first_basename.startswith("python") or first_basename == "py":
+            return [sys.executable] + cmd[1:]
+
+        # If user invoked a script directly (e.g., train.py), prepend our interpreter
+        if first.endswith('.py'):
+            return [sys.executable] + cmd
+
+        return cmd
         
     async def _check_for_issues(self, recent_lines: List[str], cmd: List[str]):
         """Check recent output for issues"""
@@ -312,6 +333,11 @@ async def main():
     except KeyboardInterrupt:
         print("\nInterrupted")
         sys.exit(130)
+
+
+def cli():
+    """Synchronous CLI entry point for packaging."""
+    asyncio.run(main())
 
 
 if __name__ == "__main__":

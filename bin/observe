@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 """
-Observe executable - wrapper for the observe.py module
+Observe CLI - Wraps any command with AI monitoring
 """
 
 import sys
 import os
-
-# Add the parent directory to the Python path so we can import observe
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Import and run the main function
-from observe import main
 import asyncio
 
+# Add parent directory to Python path
+parent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, parent_dir)
+
+from observe import main
+
 if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        print("Usage: observe <command>")
+        print("Example: observe python script.py")
+        print("         observe npm start")
+        sys.exit(1)
     asyncio.run(main())
