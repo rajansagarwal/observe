@@ -59,7 +59,7 @@ def generate_normal_logs():
         print(f"{timestamp} [{level}] {service}: {message}")
         
         # Insert the critical error at a random point in the middle
-        if i == 75:  # Needle in the haystack
+        if i == 15:  # Needle in the haystack
             print(f"2024-01-15 10:32:15 [ERROR] payment-service: Database connection pool exhausted - max_connections=50, current=50, waiting=127")
             print(f"2024-01-15 10:32:15 [ERROR] payment-service: Failed to acquire database connection after 30s timeout")
             print(f"2024-01-15 10:32:15 [CRITICAL] payment-service: Payment processing halted - unable to connect to primary database")
