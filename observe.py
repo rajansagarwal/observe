@@ -23,25 +23,69 @@ if not os.getenv('OPENAI_API_KEY'):
 llm = OpenAI()
 
 class BottomDisplay:
-    """Simple bottom display for suggestions"""
+    """Fixed bottom panel like Claude Code"""
     
     def __init__(self):
-        self.showing = False
+        self.terminal_height = shutil.get_terminal_size().lines
+        self.has_suggestion = False
+        self.suggestion = None
+        self.rendered_suggestion = False
         
     def show_suggestion(self, title: str, description: str):
-        """Show a fix suggestion"""
-        if self.showing:
-            return
+        """Show fix in bottom panel"""
+        if self.rendered_suggestion:
+            return  # Don't duplicate
             
-        self.showing = True
-        print("\n" + "═" * 80)
-        print(f"FIX: {title}")
-        print(f"     {description}")
-        print("═" * 80)
+        self.has_suggestion = True
+        self.suggestion = {"title": title, "description": description}
+        self.rendered_suggestion = True
+        self._render_bottom()
         
     def hide_suggestion(self):
-        """Hide suggestion"""
-        self.showing = False
+        """Hide the suggestion"""
+        if not self.has_suggestion:
+            return
+            
+        self.has_suggestion = False
+        self.rendered_suggestion = False
+        self.suggestion = None
+        self._clear_bottom()
+        
+    def _render_bottom(self):
+        """Render suggestion at bottom"""
+        # Save cursor position
+        print("\033[s", end="")
+        
+        # Move to bottom-3 lines
+        print(f"\033[{self.terminal_height-2};1H", end="")
+        
+        # Clear and render
+        width = shutil.get_terminal_size().columns
+        print("\033[2K", end="")  # Clear line
+        print("─" * width)
+        
+        print("\033[2K", end="")  # Clear line
+        fix_text = f" FIX: {self.suggestion['title']}"
+        controls = "[Tab/Enter] Accept  [Esc] Dismiss"
+        print(f"{fix_text:<{width-len(controls)-1}}{controls}")
+        
+        print("\033[2K", end="")  # Clear line
+        desc = f" {self.suggestion['description']}"[:width-1]
+        print(f"{desc:<{width}}")
+        
+        # Restore cursor
+        print("\033[u", end="")
+        
+    def _clear_bottom(self):
+        """Clear bottom panel"""
+        print("\033[s", end="")  # Save cursor
+        
+        # Clear bottom 3 lines
+        for i in range(3):
+            print(f"\033[{self.terminal_height-2+i};1H", end="")
+            print("\033[2K", end="")
+            
+        print("\033[u", end="")  # Restore cursor
 
 display = BottomDisplay()
 
@@ -104,8 +148,13 @@ If confidence < 90 or unclear, respond: {{"confidence": 0}}
         return None
 
 async def run_with_monitoring(cmd: List[str]) -> int:
-    """Run a command with monitoring and suggestions"""
+    """Run command with fixed bottom panel interface"""
     project_path = os.getcwd()
+    
+    # Set up scrolling region to reserve bottom 3 lines
+    terminal_height = shutil.get_terminal_size().lines
+    print("\033[2J\033[H", end="")  # Clear screen
+    print(f"\033[1;{terminal_height-3}r", end="")  # Set scroll region (top to height-3)
     
     print("Observing:", " ".join(cmd))
     print("─" * 80)
@@ -118,6 +167,24 @@ async def run_with_monitoring(cmd: List[str]) -> int:
     )
     
     output_buffer = []
+    current_analysis = None
+    
+    # Set up non-blocking input
+    import select
+    import threading
+    import queue
+    
+    key_queue = queue.Queue()
+    
+    def input_handler():
+        while True:
+            if select.select([sys.stdin], [], [], 0.1)[0]:
+                key = sys.stdin.read(1)
+                key_queue.put(key)
+    
+    # Start input handler in background
+    input_thread = threading.Thread(target=input_handler, daemon=True)
+    input_thread.start()
     
     # Monitor output
     while True:
@@ -128,26 +195,43 @@ async def run_with_monitoring(cmd: List[str]) -> int:
         line = line.decode().rstrip()
         print(line, flush=True)
         
+        # Check for keyboard input
+        try:
+            while not key_queue.empty():
+                key = key_queue.get_nowait()
+                if key in ['\t', '\r', '\n'] and current_analysis:  # Tab/Enter
+                    await apply_fix(current_analysis)
+                    display.hide_suggestion()
+                    current_analysis = None
+                elif key == '\x1b' and current_analysis:  # Escape
+                    display.hide_suggestion()
+                    current_analysis = None
+        except queue.Empty:
+            pass
+        
         # Add to buffer and analyze
         output_buffer.append(line)
-        if len(output_buffer) >= 10:  # Analyze every 10 lines
+        if len(output_buffer) >= 10:
             analysis = await analyze_output(
                 "\n".join(output_buffer[-20:]),
                 " ".join(cmd),
                 project_path
             )
-            if analysis and analysis.get("confidence", 0) >= 90:
+            if analysis and analysis.get("confidence", 0) >= 90 and not current_analysis:
+                current_analysis = analysis
                 display.show_suggestion(
-                    f"{analysis['fix_type'].replace('_', ' ').title()} Issue",
-                    f"{analysis['issue']} • Press 'f' to fix or any key to continue"
+                    f"{analysis['fix_type'].replace('_', ' ').title()}",
+                    analysis['issue']
                 )
-                # Don't wait, just show and continue
                 
             output_buffer = output_buffer[-20:]
-            
-    # Final analysis if process failed
+    
+    # Reset scroll region
+    print(f"\033[1;{terminal_height}r", end="")
+    
+    # Final analysis if process failed  
     exit_code = await process.wait()
-    if exit_code != 0:
+    if exit_code != 0 and not current_analysis:
         analysis = await analyze_output(
             "\n".join(output_buffer),
             " ".join(cmd),
@@ -156,46 +240,62 @@ async def run_with_monitoring(cmd: List[str]) -> int:
         if analysis and analysis.get("confidence", 0) >= 90:
             display.show_suggestion(
                 f"Process Failed - {analysis['fix_type'].replace('_', ' ').title()}",
-                f"{analysis['issue']} • Press 'f' to open Cursor, any key to exit"
+                analysis['issue']
             )
-            
-            # Wait for user input on failure
-            await wait_for_user_action(analysis)
+            await wait_for_fix_decision(analysis)
             
     return exit_code
 
-async def wait_for_user_action(analysis):
-    """Wait for user to press 'f' to fix or any key to quit"""
-    try:
-        key = input("\nPress 'f' to fix or Enter to exit: ").strip().lower()
-        
-        if key == 'f':
-            # Build cursor prompt
-            cursor_prompt = f"""Fix this {analysis['fix_type']} issue:
+async def apply_fix(analysis):
+    """Apply the suggested fix"""
+    cursor_prompt = f"""Fix this {analysis['fix_type']} issue:
 
 File: {analysis.get('file', 'unknown')}  
 Issue: {analysis['issue']}
 
 Please read the file, identify the exact problem, and fix it with minimal changes."""
-            
-            try:
-                # Use osascript to open Cursor in background
-                subprocess.Popen([
-                    "osascript", "-e", 
-                    f'tell application "Cursor" to activate'
-                ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                
-                # Then send the prompt to cursor-agent in background
-                subprocess.Popen([
-                    "cursor-agent", "-p", cursor_prompt
-                ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                
-                print("Opening Cursor to fix the issue...")
-            except (subprocess.CalledProcessError, FileNotFoundError):
-                print("Cursor not available")
-                
-    except (KeyboardInterrupt, EOFError):
-        print("\nExiting...")
+    
+    try:
+        # First try to activate Cursor
+        activate_result = subprocess.run([
+            "osascript", "-e", 
+            'tell application "Cursor" to activate'
+        ], capture_output=True, text=True, check=False)
+        
+        if activate_result.returncode != 0:
+            print("Opening Cursor...")
+            subprocess.run(["open", "-a", "Cursor"], check=False)
+            import time
+            time.sleep(2)
+        
+        # Try cursor-agent
+        result = subprocess.run([
+            "/Users/rajanagarwal/.local/bin/cursor-agent", "-p", cursor_prompt
+        ], capture_output=True, text=True, timeout=10)
+        
+        if result.returncode == 0:
+            print("Fix request sent to Cursor")
+        else:
+            print(f"Cursor agent error: {result.stderr[:100]}")
+            # Fallback: just open the file
+            if analysis.get('file'):
+                subprocess.run(["cursor", analysis['file']], check=False)
+                print("Opened file in Cursor")
+        
+    except subprocess.TimeoutExpired:
+        print("Cursor request timed out")
+    except Exception as e:
+        print(f"Cursor error: {str(e)[:50]}")
+
+async def wait_for_fix_decision(analysis):
+    """Simple wait for final decision"""
+    import select
+    print("\nPress Tab/Enter to fix, Esc to exit: ", end="", flush=True)
+    
+    if select.select([sys.stdin], [], [], 30)[0]:  # 30 sec timeout
+        key = sys.stdin.read(1)
+        if key in ['\t', '\r', '\n']:
+            await apply_fix(analysis)
     
     display.hide_suggestion()
 

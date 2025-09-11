@@ -11,3 +11,5 @@ wheels/
 
 # .env
 .env
+
+best_model.pth
