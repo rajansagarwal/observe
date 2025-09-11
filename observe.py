@@ -23,62 +23,25 @@ if not os.getenv('OPENAI_API_KEY'):
 llm = OpenAI()
 
 class BottomDisplay:
-    """Handle bottom-anchored display like Claude Code"""
+    """Simple bottom display for suggestions"""
     
     def __init__(self):
-        self.terminal_height = shutil.get_terminal_size().lines
-        self.suggestion = None
         self.showing = False
         
-    def show_suggestion(self, title: str, description: str, fix: str = None):
-        """Show a fix suggestion at the bottom"""
+    def show_suggestion(self, title: str, description: str):
+        """Show a fix suggestion"""
         if self.showing:
-            return  # Don't stack suggestions
+            return
             
-        self.suggestion = {
-            'title': title,
-            'description': description,
-            'fix': fix
-        }
         self.showing = True
-        self._render_bottom()
+        print("\n" + "═" * 80)
+        print(f"FIX: {title}")
+        print(f"     {description}")
+        print("═" * 80)
         
     def hide_suggestion(self):
-        """Hide the current suggestion"""
-        if not self.showing:
-            return
+        """Hide suggestion"""
         self.showing = False
-        self._clear_bottom()
-        
-    def _render_bottom(self):
-        """Render the bottom suggestion panel"""
-        if not self.suggestion:
-            return
-            
-        # Save cursor position and move to bottom
-        print("\033[s", end="")  # Save cursor
-        print(f"\033[{self.terminal_height-3};1H", end="")  # Move to bottom-3
-        
-        # Create the panel
-        width = shutil.get_terminal_size().columns
-        print("─" * width)
-        print(f"FIX: {self.suggestion['title'][:width-6]}")
-        print(f"     {self.suggestion['description'][:width-6]}")
-        
-        # Restore cursor
-        print("\033[u", end="")  # Restore cursor
-        
-    def _clear_bottom(self):
-        """Clear the bottom panel"""
-        print("\033[s", end="")  # Save cursor
-        print(f"\033[{self.terminal_height-3};1H", end="")  # Move to bottom-3
-        
-        # Clear 3 lines
-        width = shutil.get_terminal_size().columns
-        for _ in range(3):
-            print(" " * width)
-            
-        print("\033[u", end="")  # Restore cursor
 
 display = BottomDisplay()
 
@@ -141,13 +104,11 @@ If confidence < 90 or unclear, respond: {{"confidence": 0}}
         return None
 
 async def run_with_monitoring(cmd: List[str]) -> int:
-    """Run a command with clean bottom-anchored monitoring"""
+    """Run a command with monitoring and suggestions"""
     project_path = os.getcwd()
     
-    # Reserve bottom 3 lines for suggestions
-    print("\033[2J\033[1;1H", end="")  # Clear screen, move to top
     print("Observing:", " ".join(cmd))
-    print("─" * shutil.get_terminal_size().columns)
+    print("─" * 80)
     
     # Start the process
     process = await asyncio.create_subprocess_exec(
@@ -157,7 +118,6 @@ async def run_with_monitoring(cmd: List[str]) -> int:
     )
     
     output_buffer = []
-    current_line = 3  # Start after header
     
     # Monitor output
     while True:
@@ -165,36 +125,25 @@ async def run_with_monitoring(cmd: List[str]) -> int:
         if not line:
             break
             
-        # Show output in main area (not bottom 3 lines)
         line = line.decode().rstrip()
-        
-        # Check if we're getting close to bottom
-        if current_line >= display.terminal_height - 4:
-            # Scroll by clearing and rewriting
-            print("\033[2J\033[1;1H", end="")
-            print("Observing:", " ".join(cmd))
-            print("─" * shutil.get_terminal_size().columns)
-            current_line = 3
-            
         print(line, flush=True)
-        current_line += 1
         
         # Add to buffer and analyze
         output_buffer.append(line)
-        if len(output_buffer) >= 15:  # Analyze every 15 lines
+        if len(output_buffer) >= 10:  # Analyze every 10 lines
             analysis = await analyze_output(
-                "\n".join(output_buffer[-25:]),
+                "\n".join(output_buffer[-20:]),
                 " ".join(cmd),
                 project_path
             )
             if analysis and analysis.get("confidence", 0) >= 90:
-                # Show clean suggestion at bottom
                 display.show_suggestion(
-                    f"{analysis['fix_type'].replace('_', ' ').title()} Issue Detected",
-                    f"{analysis['issue']} • Press 'f' to fix or 'q' to dismiss"
+                    f"{analysis['fix_type'].replace('_', ' ').title()} Issue",
+                    f"{analysis['issue']} • Press 'f' to fix or any key to continue"
                 )
+                # Don't wait, just show and continue
                 
-            output_buffer = output_buffer[-25:]  # Keep context
+            output_buffer = output_buffer[-20:]
             
     # Final analysis if process failed
     exit_code = await process.wait()
@@ -206,62 +155,49 @@ async def run_with_monitoring(cmd: List[str]) -> int:
         )
         if analysis and analysis.get("confidence", 0) >= 90:
             display.show_suggestion(
-                f"Process Failed: {analysis['fix_type'].replace('_', ' ').title()}",
-                f"{analysis['issue']} • Press 'f' to open Cursor or 'q' to exit"
+                f"Process Failed - {analysis['fix_type'].replace('_', ' ').title()}",
+                f"{analysis['issue']} • Press 'f' to open Cursor, any key to exit"
             )
             
-            # Wait for user input
+            # Wait for user input on failure
             await wait_for_user_action(analysis)
             
     return exit_code
 
 async def wait_for_user_action(analysis):
-    """Wait for user to press 'f' to fix or 'q' to quit"""
-    def get_key():
-        fd = sys.stdin.fileno()
-        old_settings = termios.tcgetattr(fd)
-        try:
-            tty.setraw(sys.stdin.fileno())
-            key = sys.stdin.read(1)
-        finally:
-            termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
-        return key
-    
-    while True:
-        try:
-            key = get_key()
-            if key.lower() == 'f':
-                display.hide_suggestion()
-                # Build cursor prompt
-                cursor_prompt = f"""Fix this {analysis['fix_type']} issue:
+    """Wait for user to press 'f' to fix or any key to quit"""
+    try:
+        key = input("\nPress 'f' to fix or Enter to exit: ").strip().lower()
+        
+        if key == 'f':
+            # Build cursor prompt
+            cursor_prompt = f"""Fix this {analysis['fix_type']} issue:
 
 File: {analysis.get('file', 'unknown')}  
 Issue: {analysis['issue']}
 
 Please read the file, identify the exact problem, and fix it with minimal changes."""
+            
+            try:
+                # Use osascript to open Cursor in background
+                subprocess.Popen([
+                    "osascript", "-e", 
+                    f'tell application "Cursor" to activate'
+                ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 
-                try:
-                    # Use osascript to open Cursor in background
-                    subprocess.Popen([
-                        "osascript", "-e", 
-                        f'tell application "Cursor" to activate'
-                    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    
-                    # Then send the prompt to cursor-agent in background
-                    subprocess.Popen([
-                        "cursor-agent", "-p", cursor_prompt
-                    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    
-                    print("\nOpening Cursor to fix the issue...")
-                except (subprocess.CalledProcessError, FileNotFoundError):
-                    print("\nCursor not available")
-                break
-            elif key.lower() == 'q':
-                display.hide_suggestion()
-                break
-        except KeyboardInterrupt:
-            display.hide_suggestion()
-            break
+                # Then send the prompt to cursor-agent in background
+                subprocess.Popen([
+                    "cursor-agent", "-p", cursor_prompt
+                ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                
+                print("Opening Cursor to fix the issue...")
+            except (subprocess.CalledProcessError, FileNotFoundError):
+                print("Cursor not available")
+                
+    except (KeyboardInterrupt, EOFError):
+        print("\nExiting...")
+    
+    display.hide_suggestion()
 
 def cli():
     """CLI entry point"""

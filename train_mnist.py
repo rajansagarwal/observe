@@ -11,7 +11,6 @@ import numpy as np
 class ConvNet(nn.Module):
     def __init__(self):
         super(ConvNet, self).__init__()
-        # Way too many parameters for MNIST
         self.conv1 = nn.Conv2d(1, 64, 3, padding=1)
         self.conv2 = nn.Conv2d(64, 128, 3, padding=1)
         self.conv3 = nn.Conv2d(128, 256, 3, padding=1)
@@ -54,20 +53,23 @@ def train_model():
         transforms.Normalize((0.1307,), (0.3081,))
     ])
     
-    # Load full training set
-    full_train_set = torchvision.datasets.MNIST(
+    # Load datasets
+    full_train = torchvision.datasets.MNIST(
         root='./data', 
         train=True,
         download=True, 
         transform=transform
     )
     
-    # Split into train/val
-    train_size = int(0.8 * len(full_train_set))
-    val_size = len(full_train_set) - train_size
-    train_dataset, val_dataset = random_split(
-        full_train_set, [train_size, val_size]
+    val_dataset = torchvision.datasets.MNIST(
+        root='./data', 
+        train=False,
+        download=True, 
+        transform=transform
     )
+    
+    # Use only 1000 training samples to demonstrate overfitting
+    train_dataset, _ = random_split(full_train, [1000, len(full_train) - 1000])
     
     # Create data loaders
     train_loader = DataLoader(
