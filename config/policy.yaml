@@ -1,0 +1,37 @@
+guardrails:
+  rate_limit:
+    actions_per_window: 3
+    window_minutes: 10
+  
+  safe_task_patterns:
+    - "restart"
+    - "rollback" 
+    - "toggle"
+    - "disable"
+    - "enable"
+    - "fix syntax"
+    - "add logging"
+    - "update config"
+    - "check status"
+    - "install dependencies"
+    - "run tests"
+  
+  blocked_patterns:
+    - "delete"
+    - "remove"
+    - "rm "
+    - "drop"
+    - "truncate"
+    - "format"
+    - "sudo"
+    - "chmod 777"
+  
+  max_context_lines: 120
+  max_chunk_lines: 10
+  
+dry_run:
+  enabled: false  # Set to true to only log decisions without executing
+  
+logging:
+  level: "INFO"
+  format: "json"

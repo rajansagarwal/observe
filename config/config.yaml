@@ -1,0 +1,17 @@
+subagent:
+  ws_port: 8765
+  ws_host: "0.0.0.0"
+  
+orchestrator:
+  ws_port: 8777
+  ws_host: "0.0.0.0"
+  rate_limit: 3  # actions per 10 minutes
+  
+observe:
+  chunk_max_lines: 10
+  chunk_max_seconds: 5.0
+  
+llm:
+  gate_model: "gpt-4o-mini"
+  decision_model: "gpt-4"
+  temperature: 0
