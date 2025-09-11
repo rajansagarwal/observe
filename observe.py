@@ -10,6 +10,9 @@ import subprocess
 from typing import List, Optional, Dict
 from openai import OpenAI
 from dotenv import load_dotenv
+import shutil
+import termios
+import tty
 
 # Load API key from .env
 load_dotenv()
@@ -19,36 +22,106 @@ if not os.getenv('OPENAI_API_KEY'):
 
 llm = OpenAI()
 
+class BottomDisplay:
+    """Handle bottom-anchored display like Claude Code"""
+    
+    def __init__(self):
+        self.terminal_height = shutil.get_terminal_size().lines
+        self.suggestion = None
+        self.showing = False
+        
+    def show_suggestion(self, title: str, description: str, fix: str = None):
+        """Show a fix suggestion at the bottom"""
+        if self.showing:
+            return  # Don't stack suggestions
+            
+        self.suggestion = {
+            'title': title,
+            'description': description,
+            'fix': fix
+        }
+        self.showing = True
+        self._render_bottom()
+        
+    def hide_suggestion(self):
+        """Hide the current suggestion"""
+        if not self.showing:
+            return
+        self.showing = False
+        self._clear_bottom()
+        
+    def _render_bottom(self):
+        """Render the bottom suggestion panel"""
+        if not self.suggestion:
+            return
+            
+        # Save cursor position and move to bottom
+        print("\033[s", end="")  # Save cursor
+        print(f"\033[{self.terminal_height-3};1H", end="")  # Move to bottom-3
+        
+        # Create the panel
+        width = shutil.get_terminal_size().columns
+        print("─" * width)
+        print(f"FIX: {self.suggestion['title'][:width-6]}")
+        print(f"     {self.suggestion['description'][:width-6]}")
+        
+        # Restore cursor
+        print("\033[u", end="")  # Restore cursor
+        
+    def _clear_bottom(self):
+        """Clear the bottom panel"""
+        print("\033[s", end="")  # Save cursor
+        print(f"\033[{self.terminal_height-3};1H", end="")  # Move to bottom-3
+        
+        # Clear 3 lines
+        width = shutil.get_terminal_size().columns
+        for _ in range(3):
+            print(" " * width)
+            
+        print("\033[u", end="")  # Restore cursor
+
+display = BottomDisplay()
+
 async def analyze_output(output: str, cmd: str, project_path: str) -> Optional[Dict]:
-    """Ask LLM to analyze output and build context for Cursor"""
+    """Ask LLM to analyze output for HIGH CONFIDENCE issues only"""
     try:
-        # First, get LLM's analysis of the issue
+        # More specific prompt for high confidence detection
         response = llm.chat.completions.create(
-            model="gpt-4-turbo-preview",
+            model="gpt-4-turbo-preview", 
             messages=[{
                 "role": "user",
-                "content": f"""Analyze this command output for issues:
+                "content": f"""You are an expert code analyzer. Analyze this command output for CLEAR, ACTIONABLE issues.
 
 Command: {cmd}
 Output:
 {output}
 
-If you spot a clear issue (error, performance problem, ML training issue, etc), explain:
-1. What's the core problem?
-2. What patterns in the output show this?
-3. What type of fix is needed?
+ONLY respond with an issue if you are 90%+ confident that:
+1. There's a specific error/problem (not just warnings)
+2. You know exactly what's wrong
+3. You have a clear, simple fix
 
-If there's no clear issue, respond with "No issues detected."
+Respond with JSON:
+{{"confidence": 0-100, "issue": "brief description", "fix_type": "import_error|dependency|syntax|config"}}
+
+If confidence < 90 or unclear, respond: {{"confidence": 0}}
 """
             }],
-            temperature=0.1
+            temperature=0.0
         )
         
         analysis = response.choices[0].message.content
-        if analysis == "No issues detected.":
+        
+        # Try to parse JSON response
+        try:
+            import json
+            result = json.loads(analysis)
+            if result.get("confidence", 0) < 90:
+                return None
+        except:
             return None
             
-        # If we found an issue, get relevant files
+        # If we found a high-confidence issue, prepare the response
         cmd_parts = cmd.split()
         target_file = None
         for part in cmd_parts:
@@ -56,34 +129,11 @@ If there's no clear issue, respond with "No issues detected."
                 target_file = part
                 break
         
-        if not target_file:
-            return None
-            
-        # Build focused context for Cursor CLI
-        cursor_prompt = f"""I'm monitoring this Python script and found an issue:
-
-FILE: {target_file}
-COMMAND: {cmd}
-
-RECENT OUTPUT (showing the issue):
-{output}
-
-ANALYSIS:
-{analysis}
-
-Please:
-1. Read and understand {target_file}
-2. Verify the issue in the output
-3. Consider the best fix approach
-4. Make minimal but complete changes
-5. Ensure the fix addresses the root cause
-
-Then show me exactly what code changes to make (no explanations needed, just the code fix)."""
-
         return {
-            "issue": analysis,
+            "issue": result.get("issue"),
+            "fix_type": result.get("fix_type"),
             "file": target_file,
-            "prompt": cursor_prompt
+            "confidence": result.get("confidence")
         }
         
     except Exception as e:
@@ -91,11 +141,13 @@ Then show me exactly what code changes to make (no explanations needed, just the
         return None
 
 async def run_with_monitoring(cmd: List[str]) -> int:
-    """Run a command and monitor its output"""
+    """Run a command with clean bottom-anchored monitoring"""
     project_path = os.getcwd()
     
-    print("OBSERVE MONITORING")
-    print("=" * 60)
+    # Reserve bottom 3 lines for suggestions
+    print("\033[2J\033[1;1H", end="")  # Clear screen, move to top
+    print("Observing:", " ".join(cmd))
+    print("─" * shutil.get_terminal_size().columns)
     
     # Start the process
     process = await asyncio.create_subprocess_exec(
@@ -105,6 +157,7 @@ async def run_with_monitoring(cmd: List[str]) -> int:
     )
     
     output_buffer = []
+    current_line = 3  # Start after header
     
     # Monitor output
     while True:
@@ -112,37 +165,36 @@ async def run_with_monitoring(cmd: List[str]) -> int:
         if not line:
             break
             
-        # Show output
+        # Show output in main area (not bottom 3 lines)
         line = line.decode().rstrip()
-        print(line, flush=True)
         
-        # Add to buffer and maybe analyze
+        # Check if we're getting close to bottom
+        if current_line >= display.terminal_height - 4:
+            # Scroll by clearing and rewriting
+            print("\033[2J\033[1;1H", end="")
+            print("Observing:", " ".join(cmd))
+            print("─" * shutil.get_terminal_size().columns)
+            current_line = 3
+            
+        print(line, flush=True)
+        current_line += 1
+        
+        # Add to buffer and analyze
         output_buffer.append(line)
-        if len(output_buffer) >= 10:  # Analyze every ~10 lines
+        if len(output_buffer) >= 15:  # Analyze every 15 lines
             analysis = await analyze_output(
-                "\n".join(output_buffer[-20:]),  # More context
+                "\n".join(output_buffer[-25:]),
                 " ".join(cmd),
                 project_path
             )
-            if analysis:
-                print("\nIssue detected:")
-                print(analysis["issue"])
-                print("\nOpening Cursor to fix...")
+            if analysis and analysis.get("confidence", 0) >= 90:
+                # Show clean suggestion at bottom
+                display.show_suggestion(
+                    f"{analysis['fix_type'].replace('_', ' ').title()} Issue Detected",
+                    f"{analysis['issue']} • Press 'f' to fix or 'q' to dismiss"
+                )
                 
-                # Call cursor-agent properly
-                try:
-                    subprocess.run(
-                        ["cursor-agent", "-p", analysis["prompt"]],
-                        check=True,
-                        text=True
-                    )
-                except subprocess.CalledProcessError:
-                    print("Error running cursor-agent")
-                except FileNotFoundError:
-                    print("cursor-agent not found - install Cursor CLI first")
-                print()
-                
-            output_buffer = output_buffer[-20:]  # Keep more context
+            output_buffer = output_buffer[-25:]  # Keep context
             
     # Final analysis if process failed
     exit_code = await process.wait()
@@ -152,23 +204,54 @@ async def run_with_monitoring(cmd: List[str]) -> int:
             " ".join(cmd),
             project_path
         )
-        if analysis:
-            print("\nIssue detected:")
-            print(analysis["issue"])
-            print("\nOpening Cursor to fix...")
-            try:
-                subprocess.run(
-                    ["cursor-agent", "-p", analysis["prompt"]],
-                    check=True,
-                    text=True
-                )
-            except subprocess.CalledProcessError:
-                print("Error running cursor-agent")
-            except FileNotFoundError:
-                print("cursor-agent not found - install Cursor CLI first")
-            print()
+        if analysis and analysis.get("confidence", 0) >= 90:
+            display.show_suggestion(
+                f"Process Failed: {analysis['fix_type'].replace('_', ' ').title()}",
+                f"{analysis['issue']} • Press 'f' to open Cursor or 'q' to exit"
+            )
+            
+            # Wait for user input
+            await wait_for_user_action(analysis)
             
     return exit_code
+
+async def wait_for_user_action(analysis):
+    """Wait for user to press 'f' to fix or 'q' to quit"""
+    def get_key():
+        fd = sys.stdin.fileno()
+        old_settings = termios.tcgetattr(fd)
+        try:
+            tty.setraw(sys.stdin.fileno())
+            key = sys.stdin.read(1)
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
+        return key
+    
+    while True:
+        try:
+            key = get_key()
+            if key.lower() == 'f':
+                display.hide_suggestion()
+                # Build cursor prompt
+                cursor_prompt = f"""Fix this {analysis['fix_type']} issue:
+
+File: {analysis.get('file', 'unknown')}  
+Issue: {analysis['issue']}
+
+Please read the file, identify the exact problem, and fix it with minimal changes."""
+                
+                try:
+                    subprocess.run(["cursor-agent", "-p", cursor_prompt], check=True)
+                    print("\nOpening Cursor to fix the issue...")
+                except (subprocess.CalledProcessError, FileNotFoundError):
+                    print("\nCursor CLI not available. Install with: code --install-extension ms-vscode.vscode-json")
+                break
+            elif key.lower() == 'q':
+                display.hide_suggestion()
+                break
+        except KeyboardInterrupt:
+            display.hide_suggestion()
+            break
 
 def cli():
     """CLI entry point"""
