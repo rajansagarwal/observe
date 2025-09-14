@@ -291,7 +291,7 @@ Please read the file, identify the exact problem, and fix it with minimal change
         
         # Try cursor-agent
         result = subprocess.run([
-            "/Users/rajanagarwal/.local/bin/cursor-agent", "-p", cursor_prompt
+            "~/.local/bin/cursor-agent", "-p", cursor_prompt
         ], capture_output=True, text=True, timeout=10)
         
         if result.returncode == 0:
